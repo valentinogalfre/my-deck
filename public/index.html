@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <title>Deck</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Syne:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <canvas id="field" aria-hidden="true"></canvas>
+    <main>
+      <header>
+        <div class="brand">
+          <img src="/brand/galfredev.svg" alt="galfredev" />
+          <p class="when"><span class="date" id="date"></span><span class="clock" id="clock"></span></p>
+        </div>
+        <p class="line" id="line">Leyendo el día.</p>
+      </header>
+      <section class="ais" id="ais" aria-label="Uso de las IAs"></section>
+      <aside class="hq" id="hq" aria-label="Hoy en HQ"></aside>
+    </main>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

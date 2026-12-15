@@ -1,0 +1,8 @@
+{
+  "name": "my-deck",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.mjs"
+  }
+}
