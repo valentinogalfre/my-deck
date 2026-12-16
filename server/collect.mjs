@@ -214,20 +214,21 @@ export async function readGrok() {
   if (!entry) return card({ id: 'grok', name: 'Grok', detail: 'sin sesión' })
   try {
     const headers = { authorization: `Bearer ${entry.key}` }
-    const [billingRes, settingsRes] = await Promise.all([
+    const [billingRes, settings] = await Promise.all([
       fetch('https://cli-chat-proxy.grok.com/v1/billing?format=credits', { headers, signal: AbortSignal.timeout(10000) }),
-      fetch('https://cli-chat-proxy.grok.com/v1/settings', { headers, signal: AbortSignal.timeout(10000) }),
+      fetch('https://cli-chat-proxy.grok.com/v1/settings', { headers, signal: AbortSignal.timeout(3000) })
+        .then((response) => response.ok ? response.json() : null)
+        .catch(() => null),
     ])
     if (!billingRes.ok) {
       return card({ id: 'grok', name: 'Grok', detail: `sin medición (${billingRes.status})` })
     }
     const billing = await billingRes.json()
-    const settings = settingsRes.ok ? await settingsRes.json() : {}
     const config = billing.config || billing
     const pct = clampPct(
       num(config, 'creditUsagePercent') ?? num(billing, 'usedPercent') ?? num(billing, 'creditUsagePercent'),
     )
-    const plan = settings.subscription_tier_display || settings.plan || null
+    const plan = settings?.subscription_tier_display || settings?.plan || null
     const reset = config.resetsAt || config.resetAt || billing.resetsAt || billing.periodEnd || null
     return card({
       id: 'grok',
@@ -241,36 +242,8 @@ export async function readGrok() {
   }
 }
 
-async function newestRollouts(dir, limit = 6) {
-  const found = []
-  async function walk(current, depth) {
-    if (depth > 5) return
-    let names = []
-    try {
-      names = await readdir(current)
-    } catch {
-      return
-    }
-    for (const name of names) {
-      const path = join(current, name)
-      let info
-      try {
-        info = await stat(path)
-      } catch {
-        continue
-      }
-      if (info.isDirectory()) await walk(path, depth + 1)
-      else if (name.startsWith('rollout-') && name.endsWith('.jsonl')) found.push({ path, mtime: info.mtimeMs })
-    }
-  }
-  await walk(dir, 0)
-  found.sort((a, b) => b.mtime - a.mtime)
-  return found.slice(0, limit)
-}
-
-export async function readCodex() {
-  const root = join(home, '.codex', 'sessions')
-  const files = await newestRollouts(root)
+export async function readCodex(rollouts) {
+  const files = rollouts ?? await recentJsonl(join(home, '.codex', 'sessions'), 5, 'rollout-')
   if (files.length === 0) return card({ id: 'codex', name: 'Codex', detail: 'sin sesiones' })
   for (const file of files) {
     let text = ''
@@ -392,9 +365,9 @@ async function cursorValue(key) {
 }
 
 async function readCursorQuota() {
-  const token = await cursorValue('accessToken')
-  const user = await cursorValue('stripeMembershipAuthId')
-  const planRaw = await cursorValue('stripeMembershipType')
+  const [token, user, planRaw] = await Promise.all([
+    cursorValue('accessToken'), cursorValue('stripeMembershipAuthId'), cursorValue('stripeMembershipType'),
+  ])
   const plan = planRaw ? planRaw.charAt(0).toUpperCase() + planRaw.slice(1) : null
   if (!token || !user) return { plan, meters: [], detail: 'sin sesión' }
   const attempts = [
@@ -410,17 +383,24 @@ async function readCursorQuota() {
       headers: { cookie: `WorkosCursorSessionToken=${user}::${token}` },
     },
   ]
-  let lastStatus = 0
-  try {
-    for (const attempt of attempts) {
+  return fetchCursorQuota(attempts, plan)
+}
+
+export async function fetchCursorQuota(attempts, plan) {
+  let detail = 'no llegué a Cursor'
+  for (const attempt of attempts) {
+    try {
       const res = await fetch(attempt.url, {
         signal: AbortSignal.timeout(7500),
         method: attempt.method,
         headers: attempt.headers,
         body: attempt.body,
       })
-      lastStatus = res.status
-      if (!res.ok) continue
+      if (!res.ok) {
+        detail = `sesión activa, el cupo no entró (${res.status})`
+        continue
+      }
+      detail = 'la respuesta no trae un cupo'
       const body = await res.json()
       const planUsage = body.planUsage || body.individualUsage?.plan || {}
       const reset = body.billingCycleEnd || planUsage.billingCycleEnd || null
@@ -437,11 +417,11 @@ async function readCursorQuota() {
         rows.push({ label: 'gasto del ciclo', percent: (spent / limit) * 100, reset })
       }
       if (rows.length) return { plan, meters: rows, detail: null }
+    } catch {
+      continue
     }
-    return { plan, meters: [], detail: `sesión activa, el cupo no entró (${lastStatus})` }
-  } catch {
-    return { plan, meters: [], detail: 'no llegué a Cursor' }
   }
+  return { plan, meters: [], detail }
 }
 
 export async function readCursor() {
@@ -479,32 +459,26 @@ function ago(ms) {
 
 const SKIP_DIRS = new Set(['compaction', 'agent-tools', 'terminals', 'assets', 'node_modules'])
 
-async function recentJsonl(root, depth) {
+export async function recentJsonl(root, depth, prefix = '') {
   const found = []
   async function walk(current, level) {
     if (level > depth) return
-    let names = []
+    let entries
     try {
-      names = await readdir(current)
+      entries = await readdir(current, { withFileTypes: true })
     } catch {
       return
     }
-    for (const name of names) {
-      if (SKIP_DIRS.has(name)) continue
-      const path = join(current, name)
-      let info
-      try {
-        info = await stat(path)
-      } catch {
-        continue
-      }
-      if (info.isDirectory()) {
-        await walk(path, level + 1)
-        continue
-      }
-      if (!name.endsWith('.jsonl')) continue
-      if (Date.now() - info.mtimeMs > 6 * 3600_000) continue
-      found.push({ path, mtime: info.mtimeMs })
+    const files = entries.filter((entry) =>
+      entry.isFile() && entry.name.startsWith(prefix) && entry.name.endsWith('.jsonl')
+    )
+    await Promise.all(files.map(async (entry) => {
+      const path = join(current, entry.name)
+      const info = await stat(path).catch(() => null)
+      if (info) found.push({ path, mtime: info.mtimeMs })
+    }))
+    for (const entry of entries) {
+      if (entry.isDirectory() && !SKIP_DIRS.has(entry.name)) await walk(join(current, entry.name), level + 1)
     }
   }
   await walk(root, 0)
@@ -532,7 +506,7 @@ async function lastRole(path) {
 }
 
 async function activityLine(files) {
-  if (!files.length) return null
+  if (!files.length || Date.now() - files[0].mtime > 6 * 3600_000) return null
   const fresh = files.filter((file) => Date.now() - file.mtime < 3 * 60_000)
   let busy = 0
   for (const file of fresh) {
@@ -632,17 +606,17 @@ export async function readHq() {
 }
 
 export async function collect() {
-  const [claude, codex, grok, cursor, hq, claudeFiles, grokFiles, codexFiles] = await Promise.all([
+  const [claude, grok, cursor, hq, claudeFiles, grokFiles, codexFiles] = await Promise.all([
     readClaude(),
-    readCodex(),
     readGrok(),
     readCursor(),
     readHq(),
     recentJsonl(join(home, '.claude', 'projects'), 2),
     recentJsonl(join(home, '.grok', 'agent-host-daemon', 'projects'), 4),
-    recentJsonl(join(home, '.codex', 'sessions'), 5),
+    recentJsonl(join(home, '.codex', 'sessions'), 5, 'rollout-'),
   ])
-  const [claudeAct, grokAct, codexAct] = await Promise.all([
+  const [codex, claudeAct, grokAct, codexAct] = await Promise.all([
+    readCodex(codexFiles),
     activityLine(claudeFiles),
     activityLine(grokFiles),
     activityLine(codexFiles),

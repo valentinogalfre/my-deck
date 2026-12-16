@@ -74,7 +74,9 @@ h2 svg { color:#b5c0d1 }
 .switch { display:flex; position:relative; border:1px solid var(--edge); border-radius:12px; background:#11151d; padding:3px; isolation:isolate }
 .switch::before { content:""; position:absolute; inset:3px auto 3px 3px; width:calc(50% - 3px); border-radius:9px; background:#2a3342; box-shadow:inset 0 1px #ffffff0d,0 1px 4px #0004; z-index:-1; transition:transform .38s var(--ease) }
 .switch.right::before { transform:translateX(100%) }
-.switch button { height:36px; font-size:13px; width:94px; border-radius:9px; color:var(--muted) }
+.switch button { height:36px; position:relative; font-size:13px; width:94px; border-radius:9px; color:var(--muted) }
+.switch button::after,.hero-tools button::after { content:""; position:absolute; inset:-4px 0 }
+.hero-tools button { position:relative }
 .switch button[aria-pressed="true"] { color:#fff }
 .ais,.system { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:clamp(12px,1.2vw,22px) }
 [data-id="claude"] { --accent:#ff906c; --rgb:255,133,88 }
@@ -144,7 +146,8 @@ dialog::backdrop { background:#02050bbb; backdrop-filter:blur(6px) }
 #title { padding-right:32px; font-size:25px }
 #content p,#content small,dt,#today p { color:#b5c1d4 }
 .detail-head { display:grid; align-items:center; grid-template-columns:auto 1fr; gap:4px 14px }
-.detail-head .character { position:static; width:78px; grid-row:1 / 3; translate:none; animation:arrive .62s var(--ease) both }
+.mascot { grid-row:1 / 3; border-radius:50% }
+.detail-head .character { position:static; width:78px; translate:none; animation:arrive .62s var(--ease) both }
 .detail-head p { font-size:13px }
 .detail-head h2,.detail-head p { grid-column:2 }
 @keyframes arrive {
@@ -213,7 +216,7 @@ dd { font-size:20px; font-weight:700; overflow-wrap:anywhere }
   .foot { padding-block:12px }
   .system { row-gap:20px }
   .metric:nth-child(3) { border-left:0 }
-  .metric strong,.metric small { display:inline-block }
+  .metric small { display:inline-block }
   .metric strong { display:block }
   .metric small { padding-left:6px }
   .hero { height:196px }
@@ -265,7 +268,6 @@ dd { font-size:20px; font-weight:700; overflow-wrap:anywhere }
   .meter strong { font-size:15px }
   .meter .label { font-size:11.5px }
   .track { height:8px; mask:repeating-linear-gradient(90deg,#000 0 5px,transparent 5px 7px) }
-  .reset:not(:empty)::before { content:"↻ " }
   .empty { font-size:12px }
   .empty strong { font-size:13px }
   .metric { padding-inline:13px; gap:9px; font-size:12px }

@@ -1,8 +1,22 @@
 # my-deck
 
-Panel para una tablet parada al lado del escritorio. Muestra el cupo de Claude, Codex, Grok y Cursor, y el día de [HQ](https://hq.galfredev.com) cuando hay token.
+Panel para una tablet parada al lado del escritorio. Muestra el uso de Claude, Codex, Grok y Cursor, el estado de la Mac y el día de [HQ](https://hq.galfredev.com) cuando está conectado.
 
-La tablet no calcula nada. Es un navegador apuntando a una página que sirve esta Mac.
+La Mac lee las sesiones y sirve la página. La tablet solo necesita un navegador.
+
+## Cómo usarlo
+
+- Tocá un asistente para ver el origen de la lectura, el uso y la fecha de reinicio en hora de Córdoba. El selector cambia entre cupo usado y disponible. Las alertas siempre dependen de lo usado. Dentro del detalle, tocá el personaje para saludarlo.
+- El reloj tiene un temporizador de enfoque de 15, 25 o 50 minutos. Al volver a abrir el navegador en la misma dirección, sigue contando hasta la hora de fin. No requiere notificaciones.
+- Podés pausar el movimiento desde el reloj. Si el dispositivo pide movimiento reducido, el panel lo respeta automáticamente. Las fuentes y las ilustraciones se sirven desde la Mac.
+- La barra superior te permite consultar HQ, actualizar las lecturas y entrar o salir de pantalla completa. La actualización respeta la caché del agente.
+- Si se pierde la conexión, los cupos anteriores quedan marcados sin conexión. El panel vuelve a consultar al recuperar la red o al volver a la pestaña.
+
+## Probar en paralelo
+
+Para probar cambios solo en la Mac sin reemplazar al agente del puerto 4747, ejecutá `HOST=127.0.0.1 PORT=4757 npm start` y abrí [la vista local](http://127.0.0.1:4757). Corré `node --test` para verificar los cálculos.
+
+En el modo normal el servidor escucha en todas las interfaces y no pide contraseña. Usalo en una red de confianza. Cualquier equipo con acceso al puerto puede leer el estado de la Mac y, si configuraste HQ, sus totales y la primera tarea.
 
 ## Cómo era PhoneBox, y en qué se parece
 
@@ -59,12 +73,14 @@ Nada que instalar. Chrome, la URL de la Wi-Fi, agregarla a la pantalla de inicio
 
 ## Qué mide
 
-La página pide `/api/state` cada 30 segundos. El servidor vuelve a leer como máximo una vez por minuto.
+La página pide `/api/state` cada 30 segundos. El servidor vuelve a leer los cupos como máximo una vez por minuto.
+
+La sección Mi Mac consulta `/api/system` cada 10 segundos mientras la pestaña esté visible. La CPU se mide durante al menos 300 ms. La memoria es una estimación en GiB a partir de páginas activas, cableadas y comprimidas de `vm_stat`. El disco muestra el espacio ocupado en el volumen del usuario, en GB decimales. La batería y la fuente de alimentación salen de `pmset`. Una raya indica que la lectura no está disponible.
 
 - **Claude.** `GET https://api.anthropic.com/api/oauth/usage` con el token que ya tiene Claude Code (`~/.claude/.credentials.json` o el llavero `Claude Code-credentials`). No refresca el token.
 - **Codex.** El `rollout-*.jsonl` más nuevo bajo `~/.codex/sessions` que traiga `rate_limits`.
 - **Grok.** `~/.grok/auth.json` y `GET https://cli-chat-proxy.grok.com/v1/billing?format=credits`. No refresca el token.
-- **Cursor.** El plan sale de `state.vscdb`. El porcentaje de uso hoy no entra: la API responde 401. La tarjeta lo dice, no inventa un número.
+- **Cursor.** El plan sale de `state.vscdb`. Si la API rechaza la sesión con un 401, la tarjeta conserva el plan y avisa que falta el cupo.
 - **Actividad.** Fecha de los jsonl recientes de Claude, Codex y Grok, y el último rol. No se muestra el texto del chat.
 - **HQ.** Si existe `~/.config/my-deck/hq-token` (o `HQ_TOKEN`), llama a `hq_hoy` en `https://hq.galfredev.com/api/mcp`. El token se crea en HQ → Ajustes → Integraciones → MCP. No va en el repo ni en el chat.
 
@@ -83,7 +99,8 @@ npm start
 Cada quien lo corre en su Mac: los cupos salen de su home, no de un servidor compartido. HQ solo aparece si esa persona tiene su propio token en `~/.config/my-deck/hq-token`.
 
 - `server/collect.mjs` lee las fuentes y arma el JSON.
-- `server/index.mjs` sirve `public/` y `/api/state`.
+- `server/system.mjs` toma las muestras de la Mac.
+- `server/index.mjs` sirve `public/`, `/api/state` y `/api/system`.
 - `public/` es la página. No hay build.
 
 Los logos de las marcas están para reconocer la tarjeta en el escritorio. Siguen siendo de cada empresa.

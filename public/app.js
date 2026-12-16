@@ -19,10 +19,10 @@ function icon(name) {
 }
 
 const brands = [
-  { id: 'claude', name: 'Claude', source: 'Claude Code · Anthropic' },
-  { id: 'codex', name: 'Codex', source: 'Última sesión con cupo de Codex' },
-  { id: 'grok', name: 'Grok', source: 'Créditos de Grok CLI' },
-  { id: 'cursor', name: 'Cursor', source: 'Plan y consumo de Cursor' },
+  { id: 'claude', name: 'Claude', source: 'Claude Code · Anthropic', whisper: 'sigo acá.' },
+  { id: 'codex', name: 'Codex', source: 'Última sesión con cupo de Codex', whisper: 'compilando el silencio' },
+  { id: 'grok', name: 'Grok', source: 'Créditos de Grok CLI', whisper: 'no, no aluciné' },
+  { id: 'cursor', name: 'Cursor', source: 'Plan y consumo de Cursor', whisper: 'tab.' },
 ]
 const media = matchMedia('(prefers-reduced-motion: reduce)')
 const root = document.documentElement
@@ -32,11 +32,22 @@ const clock = get('clock')
 const focusButton = get('focus')
 const dateFormat = new Intl.DateTimeFormat('es-AR', { timeZone: zone, weekday: 'long', day: 'numeric', month: 'long' })
 const timeFormat = new Intl.DateTimeFormat('es-AR', { timeZone: zone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+
+function preference(key, value = undefined) {
+  try {
+    if (value === undefined) return localStorage.getItem(key)
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    if (value !== undefined) notice('El navegador no permite guardar cambios al recargar.')
+  }
+}
+
 let state
 let pane = ''
-let remaining = localStorage.getItem('quota') === 'available'
-let focusEnd = Number(localStorage.getItem('focusEnd'))
-let muted = localStorage.getItem('motion') === 'paused'
+let remaining = preference('quota') === 'available'
+let focusEnd = Number(preference('focusEnd'))
+let muted = preference('motion') === 'paused'
 let noticeTimer
 let offline = false
 let activeCharacter
@@ -56,7 +67,7 @@ setMotion()
 media.addEventListener('change', setMotion)
 get('motion').onclick = () => {
   muted = !muted
-  localStorage.setItem('motion', muted ? 'paused' : 'on')
+  preference('motion', muted ? 'paused' : 'on')
   setMotion()
 }
 
@@ -92,7 +103,7 @@ function paintTime() {
   const seconds = Math.ceil((focusEnd - Date.now()) / 1000)
   if (focusEnd && seconds <= 0) {
     focusEnd = 0
-    localStorage.removeItem('focusEnd')
+    preference('focusEnd', null)
     notice('Terminó tu bloque de enfoque.')
     if (pane === 'focus') renderPane()
   }
@@ -186,7 +197,7 @@ function updateCards() {
 for (const key of ['used', 'available']) {
   get(key).onclick = () => {
     remaining = key === 'available'
-    localStorage.setItem('quota', key)
+    preference('quota', key)
     updateCards()
   }
 }
@@ -221,7 +232,7 @@ function renderPane() {
       counter.id = 'countdown'
       sheet.append(counter, action('Terminar bloque', () => {
         focusEnd = 0
-        localStorage.removeItem('focusEnd')
+        preference('focusEnd', null)
         paintTime()
         dialog.close()
       }))
@@ -230,7 +241,7 @@ function renderPane() {
       const options = el('div', 'options')
       for (const minutes of [15, 25, 50]) options.append(action(minutes + ' min', () => {
         focusEnd = Date.now() + minutes * 60000
-        localStorage.setItem('focusEnd', String(focusEnd))
+        preference('focusEnd', String(focusEnd))
         dialog.close()
         pane = ''
         paintTime()
@@ -257,28 +268,43 @@ function renderPane() {
   } else {
     const ai = state.ais.find(a => a.id === pane)
     const brand = brands.find(b => b.id === pane)
-    title.textContent = [brand.name, ai.plan].filter(Boolean).join(' · ')
+    title.textContent = [brand.name, ai.plan?.replace(/^./, c => c.toUpperCase())].filter(Boolean).join(' · ')
     const heading = el('div', 'detail-head')
     heading.append(title, el('p', '', brand.source))
-    if (activeCharacter) heading.prepend(activeCharacter)
+    if (activeCharacter) {
+      const mascot = el('button', 'mascot')
+      mascot.setAttribute('aria-label', 'Saludar a ' + brand.name)
+      mascot.append(activeCharacter)
+      mascot.onclick = () => {
+        notice(brand.whisper)
+        if (!paused()) mascot.animate([
+          { transform: 'scale(1)' },
+          { transform: 'translateY(-7px) rotate(-13deg) scale(1.18)' },
+          { transform: 'rotate(9deg) scale(.93)' },
+          { transform: 'scale(1)' },
+        ], { duration: 540, easing: 'ease-out' })
+      }
+      heading.prepend(mascot)
+    }
     sheet.append(heading)
     for (const m of ai.meters) {
       const row = el('div', 'detail-row')
       row.append(el('b', '', meterTitle(m.label)),
         el('span', '', `${percentText(m.percent, false)} usado · ${percentText(m.percent, true)} disponible`))
       const date = m.resetsAt && new Date(m.resetsAt).toLocaleString('es-AR', {
-        timeZone: zone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+        timeZone: zone, hourCycle: 'h23', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
       })
       row.append(el('small', '', date ? `Reinicio · ${date}` : m.reset || 'Sin fecha de reinicio'))
       sheet.append(row)
     }
-    if (ai.detail) sheet.append(el('p', '', ai.detail.includes('(401)') ? 'Cursor rechazó la consulta de cupo (401). Revisá la sesión en la Mac.' : ai.detail))
+    if (ai.detail) sheet.append(el('p', 'activity', ai.detail.includes('(401)') ? `${brand.name} rechazó la consulta de cupo (401). Revisá la sesión en la Mac.` : ai.detail))
     sheet.append(action('Actualizar lectura', () => refresh(true)))
   }
   if (state) sheet.append(el('small', '', 'Última lectura · ' + timeFormat.format(new Date(state.updatedAt))))
 }
 
 function show(key, trigger) {
+  get('notice').textContent = ''
   pane = key
   activeCharacter = trigger.querySelector('.character')
   dialog.dataset.id = key
@@ -300,6 +326,7 @@ function show(key, trigger) {
 get('dismiss').onclick = () => dialog.close()
 dialog.onclick = e => { if (e.target === dialog) dialog.close() }
 dialog.onclose = () => {
+  if (dialog.open) return
   if (activeCharacter) {
     const home = document.querySelector(`.ai[data-id="${dialog.dataset.id}"] .top`)
     home.append(activeCharacter)
