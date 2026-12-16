@@ -7,10 +7,12 @@ La Mac lee las sesiones y sirve la página. La tablet solo necesita un navegador
 ## Cómo usarlo
 
 - Tocá un asistente para ver el origen de la lectura, el uso y la fecha de reinicio en hora de Córdoba. El selector cambia entre cupo usado y disponible. Las alertas siempre dependen de lo usado. Dentro del detalle, tocá el personaje para saludarlo.
-- El reloj tiene un temporizador de enfoque de 15, 25 o 50 minutos. Al volver a abrir el navegador en la misma dirección, sigue contando hasta la hora de fin. No requiere notificaciones.
-- Podés pausar el movimiento desde el reloj. Si el dispositivo pide movimiento reducido, el panel lo respeta automáticamente. Las fuentes y las ilustraciones se sirven desde la Mac.
+- El botón de reproducción arranca un Pomodoro de 25 minutos. Tocá el tiempo para elegir 15, 25 o 50 minutos, o un descanso de 5. Podés pausar y reanudar. Cuando termina un bloque, queda listo el descanso, que empieza cuando tocás reproducir. La hora de fin o el tiempo en pausa quedan guardados en ese navegador si permite almacenamiento local.
+- Podés pausar el movimiento desde la barra superior. Si el dispositivo pide movimiento reducido, el panel lo respeta automáticamente. Las fuentes y las ilustraciones se sirven desde la Mac.
 - La barra superior te permite consultar HQ, actualizar las lecturas y entrar o salir de pantalla completa. La actualización respeta la caché del agente.
-- Si se pierde la conexión, los cupos anteriores quedan marcados sin conexión. El panel vuelve a consultar al recuperar la red o al volver a la pestaña.
+- Tocá el indicador de conexión para ver cuándo se recibieron las métricas y los cupos por separado. Si alguna consulta falla, el panel marca la última lectura y reintenta a los 2, 4 y 8 segundos, hasta un máximo de 10 segundos para la Mac y 15 para las IA. También vuelve a consultar al recuperar la red o volver a la pestaña. La Mac tiene que seguir despierta y accesible en la misma dirección.
+- En ese mismo panel, «Medir fluidez» vuelve a la pantalla principal y cuenta los cuadros que el navegador solicita durante tres segundos. Es una estimación local del ritmo de animación, no una medición de cuadros presentados por la GPU. No envía resultados.
+- Si quedó abierta una versión anterior, recargá la página completa una vez. La flecha circular dentro de Deck actualiza solo las lecturas.
 
 ## Probar en paralelo
 

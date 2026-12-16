@@ -1,3 +1,4 @@
+import { poll } from './connection.js'
 import { character } from './characters.js'
 import { startWave } from './wave.js'
 import { duration, percentText, remainingTime, zone } from './format.js'
@@ -46,14 +47,19 @@ function preference(key, value = undefined) {
 let state
 let pane = ''
 let remaining = preference('quota') === 'available'
-let focusEnd = Number(preference('focusEnd'))
+let focusEnd = Number(preference('focusEnd')) || 0
+let held = Number(preference('held')) || 0
+let resting = preference('phase') === 'rest'
+const toggleFocus = get('toggle-focus')
 let muted = preference('motion') === 'paused'
 let noticeTimer
 let offline = false
+const readings = { state: { at: 0, error: '' }, system: { at: 0, error: '' } }
 let activeCharacter
+let fpsResult = ''
 
 const paused = () => media.matches || muted
-const syncWave = startWave(get('wave'), paused)
+startWave(get('wave'))
 function setMotion() {
   root.classList.toggle('still', paused())
   get('motion').hidden = media.matches
@@ -61,7 +67,6 @@ function setMotion() {
   get('motion').title = label
   get('motion').setAttribute('aria-label', label)
   get('motion').replaceChildren(icon(muted ? 'play' : 'pause'))
-  syncWave()
 }
 setMotion()
 media.addEventListener('change', setMotion)
@@ -84,9 +89,9 @@ function roll(node, text) {
   if (node.textContent === text) return
   node.textContent = text
   if (!paused()) node.animate([
-    { transform: 'translateY(25%)', opacity: .25, filter: 'blur(1px)' },
-    { transform: 'translateY(0)', opacity: 1, filter: 'blur(0)' },
-  ], { duration: node.parentNode === clock ? 140 : 380, easing: 'cubic-bezier(.2,.9,.3,1)' })
+    { transform: 'translateY(25%)', opacity: .25 },
+    { transform: 'translateY(0)', opacity: 1 },
+  ], { duration: node.parentNode === clock ? 110 : 200, easing: 'cubic-bezier(.2,.9,.3,1)' })
 }
 
 function paintTime() {
@@ -100,17 +105,47 @@ function paintTime() {
   clock.setAttribute('aria-label', time)
   const date = dateFormat.format(now)
   if (get('date').textContent !== date) get('date').textContent = date
-  const seconds = Math.ceil((focusEnd - Date.now()) / 1000)
-  if (focusEnd && seconds <= 0) {
-    focusEnd = 0
-    preference('focusEnd', null)
-    notice('Terminó tu bloque de enfoque.')
+  if (focusEnd && focusEnd <= now.getTime()) {
+    notice(resting ? 'Terminó el descanso.' : 'Terminó el bloque. Podés descansar 5 minutos.')
+    setTimer(0, 0, !resting)
     if (pane === 'focus') renderPane()
+    return
   }
+  paintTimer()
+}
+
+function setTimer(end, pausedSeconds, rest) {
+  focusEnd = end
+  held = pausedSeconds
+  resting = rest
+  preference('focusEnd', end ? String(end) : null)
+  preference('held', held ? String(held) : null)
+  preference('phase', rest ? 'rest' : null)
+  paintTimer()
+}
+
+function paintTimer() {
+  const seconds = focusEnd ? Math.max(0, Math.ceil((focusEnd - Date.now()) / 1000)) : held || (resting ? 300 : 1500)
   const countdown = [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':')
-  focusButton.classList.toggle('active', Boolean(focusEnd))
-  focusButton.querySelector('span').textContent = focusEnd ? countdown : 'Enfoque'
-  if (focusEnd && pane === 'focus') get('countdown').textContent = countdown
+  const phase = resting ? 'Descanso' : 'Pomodoro'
+  const label = (focusEnd ? 'Pausar ' : held ? 'Reanudar ' : 'Iniciar ') + phase
+  const value = get('timer-value')
+  if (value.textContent !== countdown) value.textContent = countdown
+  if (toggleFocus.title !== label) {
+    get('phase').textContent = held ? 'En pausa' : phase
+    toggleFocus.title = label
+    toggleFocus.setAttribute('aria-label', label)
+    toggleFocus.replaceChildren(icon(focusEnd ? 'pause' : 'play'))
+    focusButton.classList.toggle('active', Boolean(focusEnd))
+  }
+  if (pane === 'focus' && get('countdown')) get('countdown').textContent = countdown
+}
+
+toggleFocus.onclick = () => {
+  const now = Date.now()
+  if (focusEnd && focusEnd <= now) return paintTime()
+  if (focusEnd) setTimer(0, Math.ceil((focusEnd - now) / 1000), resting)
+  else setTimer(now + (held || (resting ? 300 : 1500)) * 1000, 0, resting)
 }
 
 function meterTitle(label) {
@@ -133,7 +168,7 @@ function updateMeters(container, meters) {
     const value = remaining ? 100 - meter.percent : meter.percent
     row.classList.toggle('limit', meter.percent >= 90)
     roll(row.querySelector('strong'), percentText(meter.percent, remaining))
-    row.style.setProperty('--fill', value + '%')
+    row.style.setProperty('--fill', String(value / 100))
     const reset = row.querySelector('.reset')
     reset.textContent = meter.resetsAt ? remainingTime(meter.resetsAt, Date.now()) : meter.reset || ''
   })
@@ -177,19 +212,22 @@ function updateCards() {
     const activity = detail.match(/(última actividad .+|(?:\d+ )?trabajando)/)?.[0]
     const reason = detail.split(' · ')[0]
     const rejected = reason.includes('(401)') || reason.includes('no fue aceptada')
-    const note = rejected ? 'Revisá la sesión en la Mac' : reason || 'Reintentá la conexión'
+    let note = reason || 'Reintentando…'
+    if (rejected) note = 'Revisá la sesión en la Mac'
+    if (reason === 'sin sesión' || reason === 'sin sesiones') note = 'Abrí ' + ai.name + ' en la Mac'
+    if (reason.includes('(429)')) note = 'Se reintenta en unos minutos'
     if (available) {
       if (meters.classList.contains('empty')) meters.replaceChildren()
       updateMeters(meters, ai.meters)
     } else {
-      meters.replaceChildren(el('strong', '', ai ? 'Cupo no disponible' : 'Sin conexión'), el('span', '', note))
+      meters.replaceChildren(el('strong', '', ai ? (reason.startsWith('sin sesi') ? 'Sin sesión' : 'Cupo no disponible') : 'Sin lectura'), el('span', '', note))
     }
     meters.classList.toggle('empty', !available)
     const full = ai?.meters.some(m => m.percent >= 100)
     const high = ai?.meters.some(m => m.percent >= 90)
     const footer = card.querySelector('.foot')
     footer.dataset.tone = offline ? 'off' : full || high ? 'warn' : available || activity ? 'ok' : 'off'
-    footer.querySelector('.activity').textContent = offline ? 'Sin conexión' : full ? 'Límite alcanzado' :
+    footer.querySelector('.activity').textContent = offline ? (state ? 'Última lectura · ' + timeFormat.format(new Date(state.updatedAt)) : 'Buscando la Mac') : full ? 'Límite alcanzado' :
       high ? 'Cerca del límite' : activity?.replace('última actividad ', 'Activo ') || (available ? 'Conectado' : 'Sin medición')
   })
 }
@@ -226,28 +264,59 @@ function renderPane() {
   title.id = 'title'
   sheet.replaceChildren(title)
   if (pane === 'focus') {
-    title.textContent = 'Enfoque'
-    if (focusEnd) {
-      const counter = el('p', 'counter', focusButton.querySelector('span').textContent)
+    title.textContent = resting ? 'Descanso' : 'Pomodoro'
+    if (focusEnd || held) {
+      const counter = el('p', 'counter', get('timer-value').textContent)
       counter.id = 'countdown'
-      sheet.append(counter, action('Terminar bloque', () => {
-        focusEnd = 0
-        preference('focusEnd', null)
-        paintTime()
+      sheet.append(counter, action(focusEnd ? 'Pausar' : 'Reanudar', () => {
+        toggleFocus.click()
+        renderPane()
+      }), action('Terminar bloque', () => {
+        setTimer(0, 0, false)
         dialog.close()
       }))
     } else {
-      sheet.append(el('p', '', 'Elegí cuánto tiempo querés dedicarle a esta tarea.'))
       const options = el('div', 'options')
-      for (const minutes of [15, 25, 50]) options.append(action(minutes + ' min', () => {
-        focusEnd = Date.now() + minutes * 60000
-        preference('focusEnd', String(focusEnd))
+      const start = (minutes, rest) => {
+        setTimer(Date.now() + minutes * 60000, 0, rest)
         dialog.close()
-        pane = ''
-        paintTime()
-      }))
-      sheet.append(options)
+      }
+      for (const minutes of [15, 25, 50]) options.append(action(minutes + ' min', () => start(minutes, false)))
+      sheet.append(el('p', '', 'Elegí un bloque de enfoque.'), options, action('Descansar 5 min', () => start(5, true)))
     }
+    return
+  }
+  if (pane === 'connection') {
+    title.textContent = 'Conexión con la Mac'
+    for (const [key, label] of [['system', 'Sistema'], ['state', 'Cupos de IA']]) {
+      const row = el('div', 'detail-row')
+      row.id = 'source-' + key
+      row.append(el('b', '', label), el('span'), el('small'))
+      sheet.append(row)
+    }
+    const fps = el('p', '', fpsResult || 'Medí el ritmo del navegador durante 3 segundos.')
+    sheet.append(fps, action('Medir fluidez', () => {
+      dialog.close()
+      notice('Midiendo fluidez…')
+      let frames = 0
+      let start
+      function frame(now) {
+        if (dialog.open || document.hidden) {
+          notice('Medición interrumpida')
+          return
+        }
+        if (start === undefined) start = now
+        if (now - start < 3000) {
+          frames++
+          requestAnimationFrame(frame)
+          return
+        }
+        fpsResult = Math.round(frames * 1000 / (now - start)) + ' fps · ritmo del navegador'
+        notice(fpsResult)
+      }
+      requestAnimationFrame(frame)
+    }), action('Volver a consultar', refresh))
+    updateStatus()
     return
   }
   if (pane === 'hq') {
@@ -282,7 +351,7 @@ function renderPane() {
           { transform: 'translateY(-7px) rotate(-13deg) scale(1.18)' },
           { transform: 'rotate(9deg) scale(.93)' },
           { transform: 'scale(1)' },
-        ], { duration: 540, easing: 'ease-out' })
+        ], { duration: 320, easing: 'ease-out' })
       }
       heading.prepend(mascot)
     }
@@ -298,7 +367,7 @@ function renderPane() {
       sheet.append(row)
     }
     if (ai.detail) sheet.append(el('p', 'activity', ai.detail.includes('(401)') ? `${brand.name} rechazó la consulta de cupo (401). Revisá la sesión en la Mac.` : ai.detail))
-    sheet.append(action('Actualizar lectura', () => refresh(true)))
+    sheet.append(action('Actualizar lectura', refresh))
   }
   if (state) sheet.append(el('small', '', 'Última lectura · ' + timeFormat.format(new Date(state.updatedAt))))
 }
@@ -309,6 +378,7 @@ function show(key, trigger) {
   activeCharacter = trigger.querySelector('.character')
   dialog.dataset.id = key
   renderPane()
+  root.classList.add('viewing')
   dialog.showModal()
   if (!paused()) {
     const a = trigger.getBoundingClientRect()
@@ -316,10 +386,10 @@ function show(key, trigger) {
     const x = a.x + a.width / 2 - b.x - b.width / 2
     const y = a.y + a.height / 2 - b.y - b.height / 2
     dialog.animate([
-      { opacity: 0, transform: `translate(${x * .55}px, ${y * .55}px) scale(.68)`, filter: 'blur(5px)' },
+      { opacity: 0, transform: `translate(${x * .55}px, ${y * .55}px) scale(.68)` },
       { opacity: 1, transform: 'scale(1.015)', offset: .75 },
       { transform: 'scale(1)' },
-    ], { duration: 410, easing: 'cubic-bezier(.2,.75,.22,1)' })
+    ], { duration: 220, easing: 'cubic-bezier(.2,.75,.22,1)' })
   }
 }
 
@@ -327,17 +397,21 @@ get('dismiss').onclick = () => dialog.close()
 dialog.onclick = e => { if (e.target === dialog) dialog.close() }
 dialog.onclose = () => {
   if (dialog.open) return
+  root.classList.remove('viewing')
   if (activeCharacter) {
     const home = document.querySelector(`.ai[data-id="${dialog.dataset.id}"] .top`)
     home.append(activeCharacter)
     if (!paused()) activeCharacter.animate([
-      { scale: .7, rotate: '-14deg' }, { scale: 1.13, rotate: '5deg' }, { scale: 1, rotate: '0deg' },
-    ], { duration: 480, easing: 'ease-out' })
+      { transform: 'translateY(-50%) scale(.86) rotate(-10deg)' },
+      { transform: 'translateY(-50%) scale(1.05) rotate(4deg)' },
+      { transform: 'translateY(-50%)' },
+    ], { duration: 260, easing: 'ease-out' })
     activeCharacter = null
   }
   pane = ''
 }
 focusButton.onclick = () => show('focus', focusButton)
+get('connection').onclick = () => show('connection', get('connection'))
 get('hq').onclick = () => show('hq', get('hq'))
 
 const system = get('system')
@@ -375,63 +449,77 @@ function updateSystem(data) {
   get('uptime').textContent = data ? 'Encendida hace ' + duration(data.uptime) : 'Sin conexión con la Mac'
 }
 
-async function read(path, timeout) {
-  const response = await fetch('/api/' + path, { cache: 'no-store', signal: AbortSignal.timeout(timeout) })
-  if (!response.ok) throw new Error(String(response.status))
-  return response.json()
-}
-
-let systemBusy = false
-async function pollSystem() {
-  if (systemBusy || document.hidden) return
-  systemBusy = true
-  try { updateSystem(await read('system', 6000)) }
-  catch { updateSystem(null) }
-  finally { systemBusy = false }
-}
-
-let busy = false
-async function refresh(manual = false) {
-  if (busy || document.hidden) return
-  busy = true
-  const button = get('refresh-data')
-  button.setAttribute('aria-busy', 'true')
-  if (manual) pollSystem()
-  try {
-    const next = await read('state', 22000)
-    if (!Array.isArray(next.ais) || !next.hq || !Date.parse(next.updatedAt)) throw new Error('Invalid state')
-    offline = false
-    const changed = state?.updatedAt !== next.updatedAt
-    state = next
-    get('status').textContent = 'En línea'
-    get('status').parentElement.title = 'Última lectura · ' + timeFormat.format(new Date(state.updatedAt))
-    if (changed || manual) {
-      get('today').hidden = !state.hq.connected
-      if (state.hq.connected) {
-        get('today').replaceChildren(el('h2', '', 'Hoy en HQ'), facts(state.hq))
-        if (state.hq.tarea) get('today').append(el('p', '', state.hq.tarea))
-      }
-      if (pane && pane !== 'focus') {
-        const focused = document.activeElement?.matches('#content .action')
-        renderPane()
-        const nextAction = sheet.querySelector('.action')
-        if (focused && nextAction instanceof HTMLElement) nextAction.focus()
-      }
-      if (manual) notice(changed ? 'Lectura actualizada' : 'Ya tenés la última lectura')
-    }
-  } catch {
-    offline = true
-    get('status').textContent = 'Sin conexión'
-    if (manual) notice('No se pudo consultar el agente de la Mac.')
-  } finally {
-    get('status').parentElement.dataset.online = String(!offline)
-    updateCards()
-    button.removeAttribute('aria-busy')
-    busy = false
+function updateStatus() {
+  const { system, state: quotas } = readings
+  const bothFailed = system.error && quotas.error
+  const partial = system.error || quotas.error
+  const connected = system.at || quotas.at
+  const status = get('status')
+  status.textContent = bothFailed ? 'Reconectando' : !connected ? 'Conectando' :
+    partial ? (system.error ? 'Sin métricas' : 'Sin cupos') : 'En línea'
+  const link = get('connection')
+  link.dataset.online = bothFailed ? 'false' : partial ? 'partial' : connected ? 'true' : ''
+  link.title = status.textContent + ' · Ver conexión y fluidez'
+  if (pane !== 'connection') return
+  for (const [key, reading] of Object.entries(readings)) {
+    const row = get('source-' + key)
+    row.querySelector('span').textContent = reading.error || (reading.at ? 'En línea' : 'Consultando…')
+    row.querySelector('small').textContent = reading.at ? 'Última lectura · ' + timeFormat.format(new Date(reading.at)) : ''
   }
 }
 
-get('refresh-data').onclick = () => refresh(true)
+const pollSystem = poll('system', 10000, 6000, data => {
+  readings.system = { at: Date.now(), error: '' }
+  updateSystem(data)
+  updateStatus()
+}, reason => {
+  readings.system.error = reason
+  get('uptime').textContent = readings.system.at
+    ? 'Última lectura · ' + timeFormat.format(new Date(readings.system.at)) : 'Reconectando…'
+  updateStatus()
+})
+
+const pollQuotas = poll('state', 30000, 22000, (next, manual) => {
+  const changed = state?.updatedAt !== next.updatedAt
+  readings.state = { at: Date.parse(next.updatedAt), error: '' }
+  offline = false
+  state = next
+  updateStatus()
+  updateCards()
+  if (changed) {
+    get('today').hidden = !state.hq.connected
+    if (state.hq.connected) {
+      get('today').replaceChildren(el('h2', '', 'Hoy en HQ'), facts(state.hq))
+      if (state.hq.tarea) get('today').append(el('p', '', state.hq.tarea))
+    }
+    if (pane === 'hq' || brands.some(brand => brand.id === pane)) {
+      const focused = document.activeElement?.matches('#content .action')
+      renderPane()
+      const nextAction = sheet.querySelector('.action')
+      if (focused && nextAction instanceof HTMLElement) nextAction.focus()
+    }
+  }
+  if (manual) notice(changed ? 'Lectura actualizada' : 'Ya tenés la última lectura')
+}, (reason, manual) => {
+  readings.state.error = reason
+  offline = true
+  updateStatus()
+  updateCards()
+  if (manual) notice(reason + ' · Reintentando…')
+})
+
+async function refresh() {
+  const button = get('refresh-data')
+  if (button.hasAttribute('aria-busy')) return
+  button.setAttribute('aria-busy', 'true')
+  try {
+    await Promise.all([pollSystem(true), pollQuotas(true)])
+  } finally {
+    button.removeAttribute('aria-busy')
+  }
+}
+
+get('refresh-data').onclick = refresh
 const full = get('full')
 full.hidden = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches
 full.onclick = async () => {
@@ -449,11 +537,10 @@ document.addEventListener('fullscreenchange', () => {
 function sync() {
   paintTime()
   pollSystem()
-  refresh()
+  pollQuotas()
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync() })
 window.addEventListener('online', sync)
 sync()
 setInterval(() => { if (!document.hidden) paintTime() }, 1000)
-setInterval(pollSystem, 10000)
-setInterval(refresh, 30000)
+window.addEventListener('pageshow', event => { if (event.persisted) sync() })

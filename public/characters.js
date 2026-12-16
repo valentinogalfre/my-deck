@@ -46,7 +46,7 @@ const characters = {
     </g>
     <g class="eyes" fill="white"><rect x="41" y="49" width="6" height="13" rx="3"/><rect x="60" y="47" width="6" height="13" rx="3"/></g>
     <path fill="white" d="m91 8 2 7 7 2-7 2-2 7-2-7-7-2 7-2ZM18 35l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5Z"/>
-    <g class="satellite"><circle cx="105" cy="84" r="3.5" fill="#eaefff"/></g>`,
+`,
   cursor: `
     <defs>
       <linearGradient id="top" x2="1" y2=".4"><stop stop-color="#fff"/><stop offset="1" stop-color="#bca6ff"/></linearGradient>
@@ -66,8 +66,17 @@ const characters = {
 export function character(id) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.setAttribute('viewBox', '0 0 120 120')
-  svg.setAttribute('class', 'character')
+  const figure = document.createElement('span')
+  figure.className = 'character'
+  figure.setAttribute('aria-hidden', 'true')
+  svg.setAttribute('class', 'portrait')
   svg.setAttribute('aria-hidden', 'true')
   svg.innerHTML = characters[id]
-  return svg
+  figure.append(svg)
+  if (id === 'grok') {
+    const orbit = document.createElement('span')
+    orbit.className = 'orbit'
+    figure.append(orbit)
+  }
+  return figure
 }
