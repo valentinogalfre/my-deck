@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, join, normalize, sep } from 'node:path'
 import { networkInterfaces } from 'node:os'
+import { readSystem } from './system.mjs'
 import { collect } from './collect.mjs'
 
 const PORT = Number(process.env.PORT || 4747)
@@ -10,6 +11,7 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.woff2': 'font/woff2',
   '.svg': 'image/svg+xml',
   '.webmanifest': 'application/manifest+json',
 }
@@ -47,9 +49,9 @@ function lanAddresses() {
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url || '/', 'http://localhost')
-  if (url.pathname === '/api/state') {
+  if (url.pathname === '/api/state' || url.pathname === '/api/system') {
     try {
-      const body = JSON.stringify(await state())
+      const body = JSON.stringify(url.pathname === '/api/system' ? await readSystem() : await state())
       res.writeHead(200, {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store',
@@ -83,8 +85,10 @@ const server = createServer(async (req, res) => {
   }
 })
 
-server.listen(PORT, '0.0.0.0', () => {
+const host = process.env.HOST || '0.0.0.0'
+server.listen(PORT, host, () => {
   const locals = lanAddresses()
   console.log(`deck en http://127.0.0.1:${PORT}`)
+  if (host !== '0.0.0.0') return
   for (const ip of locals) console.log(`tablet en http://${ip}:${PORT}`)
 })

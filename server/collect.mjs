@@ -41,8 +41,7 @@ function num(obj, key) {
 
 function clampPct(n) {
   if (n == null) return null
-  const pct = n <= 1 ? n * 100 : n
-  return Math.max(0, Math.min(100, pct))
+  return Math.max(0, Math.min(100, n))
 }
 
 export function resetLabel(isoOrMs) {
@@ -69,15 +68,16 @@ function tone(percent) {
 function asMeters(list) {
   const byLabel = new Map()
   for (const item of list) {
-    if (typeof item.percent !== 'number') continue
+    if (!Number.isFinite(item.percent)) continue
     const label = item.label || 'cupo'
     const prev = byLabel.get(label)
     if (!prev || item.percent > prev.percent) byLabel.set(label, item)
   }
   return [...byLabel.values()].slice(0, 3).map((item) => ({
     label: item.label || 'cupo',
-    percent: Math.round(item.percent * 10) / 10,
+    percent: Math.round(clampPct(item.percent) * 10) / 10,
     reset: item.reset ? resetLabel(item.reset) : null,
+    resetsAt: typeof item.reset === 'number' ? item.reset : Date.parse(item.reset) || null,
     tone: tone(item.percent),
   }))
 }
@@ -116,7 +116,7 @@ async function claudeToken() {
   return { token: trimmed.length > 20 ? trimmed : null, plan: null }
 }
 
-function parseClaudeLimits(body) {
+export function parseClaudeLimits(body) {
   const limits = []
   if (Array.isArray(body.limits)) {
     for (const item of body.limits) {
@@ -174,6 +174,7 @@ export async function readClaude() {
   }
   try {
     const res = await fetch('https://api.anthropic.com/api/oauth/usage', {
+      signal: AbortSignal.timeout(10000),
       headers: {
         authorization: `Bearer ${token}`,
         'anthropic-beta': 'oauth-2025-04-20',
@@ -214,8 +215,8 @@ export async function readGrok() {
   try {
     const headers = { authorization: `Bearer ${entry.key}` }
     const [billingRes, settingsRes] = await Promise.all([
-      fetch('https://cli-chat-proxy.grok.com/v1/billing?format=credits', { headers }),
-      fetch('https://cli-chat-proxy.grok.com/v1/settings', { headers }),
+      fetch('https://cli-chat-proxy.grok.com/v1/billing?format=credits', { headers, signal: AbortSignal.timeout(10000) }),
+      fetch('https://cli-chat-proxy.grok.com/v1/settings', { headers, signal: AbortSignal.timeout(10000) }),
     ])
     if (!billingRes.ok) {
       return card({ id: 'grok', name: 'Grok', detail: `sin medición (${billingRes.status})` })
@@ -243,7 +244,7 @@ export async function readGrok() {
 async function newestRollouts(dir, limit = 6) {
   const found = []
   async function walk(current, depth) {
-    if (depth > 5 || found.length > 40) return
+    if (depth > 5) return
     let names = []
     try {
       names = await readdir(current)
@@ -377,15 +378,10 @@ async function cursorSessions() {
       }
       const fresh = Date.now() - st.mtimeMs < 3 * 60_000
       const busy = fresh && role !== 'assistant'
-      sessions.push({ slug, busy, mtime: st.mtimeMs })
+      sessions.push({ busy, mtime: st.mtimeMs })
     }
   }
   return sessions
-}
-
-function prettySlug(slug) {
-  const parts = String(slug).split('-').filter(Boolean)
-  return parts.at(-1) || slug
 }
 
 async function cursorValue(key) {
@@ -418,6 +414,7 @@ async function readCursorQuota() {
   try {
     for (const attempt of attempts) {
       const res = await fetch(attempt.url, {
+        signal: AbortSignal.timeout(7500),
         method: attempt.method,
         headers: attempt.headers,
         body: attempt.body,
@@ -460,12 +457,12 @@ export async function readCursor() {
       detail: activity,
     })
   }
-  const focus = sessions.sort((a, b) => b.mtime - a.mtime)[0]
+  const latest = Math.max(...sessions.map((s) => s.mtime))
   return card({
     id: 'cursor',
     name: 'Cursor',
-    plan: quota.plan || (focus ? prettySlug(focus.slug) : null),
-    detail: quota.detail || (busy.length ? `${busy.length} trabajando` : 'sin sesiones recientes'),
+    plan: quota.plan,
+    detail: [quota.detail, activity || (latest > 0 ? `última actividad ${ago(latest)}` : null)].filter(Boolean).join(' · '),
     tone: busy.length > 0 ? 'warm' : 'quiet',
   })
 }
@@ -568,7 +565,7 @@ function moneyText(value) {
   if (value.total?.texto) return value.total.texto
   const totals = value.total || value
   const parts = []
-  for (const [currency, amount] of Object.entries(totals)) {
+  for (const amount of Object.values(totals)) {
     if (!amount || typeof amount !== 'object') continue
     if (typeof amount.texto === 'string') parts.push(amount.texto)
   }
@@ -593,6 +590,7 @@ export async function readHq() {
   try {
     const res = await fetch('https://hq.galfredev.com/api/mcp', {
       method: 'POST',
+      signal: AbortSignal.timeout(10000),
       headers: {
         authorization: `Bearer ${token}`,
         'content-type': 'application/json',
