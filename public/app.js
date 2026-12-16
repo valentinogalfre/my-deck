@@ -305,8 +305,31 @@ function paintClock() {
   clockEl.textContent = clockLine()
 }
 
+function startFullscreen() {
+  const button = document.querySelector('#full')
+  if (!button) return
+  const installed =
+    matchMedia('(display-mode: fullscreen)').matches ||
+    matchMedia('(display-mode: standalone)').matches ||
+    navigator.standalone
+  if (installed) button.hidden = true
+  button.addEventListener('click', async () => {
+    const root = document.documentElement
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await root.requestFullscreen()
+    } catch {
+      button.textContent = 'Agregala al inicio'
+    }
+  })
+  document.addEventListener('fullscreenchange', () => {
+    button.hidden = Boolean(document.fullscreenElement)
+  })
+}
+
 paintClock()
 setInterval(paintClock, 1000)
 startField()
+startFullscreen()
 tick()
 setInterval(tick, 30_000)

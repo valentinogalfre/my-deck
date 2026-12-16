@@ -1,0 +1,18 @@
+{
+  "name": "Deck",
+  "short_name": "Deck",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "background_color": "#090c10",
+  "theme_color": "#090c10",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "/brand/galfredev.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

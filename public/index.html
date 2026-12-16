@@ -4,8 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Deck" />
+    <meta name="theme-color" content="#090c10" />
     <title>Deck</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -21,6 +25,7 @@
         <div class="brand">
           <img src="/brand/galfredev.svg" alt="galfredev" />
           <p class="when"><span class="date" id="date"></span><span class="clock" id="clock"></span></p>
+          <button type="button" class="full" id="full">Pantalla completa</button>
         </div>
         <p class="line" id="line">Leyendo el día.</p>
       </header>

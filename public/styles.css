@@ -58,7 +58,11 @@ main {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 22px 26px 18px;
+  padding:
+    max(22px, env(safe-area-inset-top))
+    max(26px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom))
+    max(26px, env(safe-area-inset-left));
 }
 
 header {
@@ -95,6 +99,25 @@ header {
   letter-spacing: 0.18em;
   text-transform: uppercase;
   font-variant-numeric: tabular-nums;
+}
+
+.full {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--quiet);
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.full[hidden] { display: none; }
+
+@media (display-mode: fullscreen), (display-mode: standalone) {
+  .full { display: none; }
 }
 
 .line {
