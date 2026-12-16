@@ -1,4 +1,6 @@
 function validAssistant(ai) {
+  if (ai?.id === 'railway' && ai.others != null &&
+    (!Array.isArray(ai.others) || !ai.others.every(item => item?.id === 'railway' && validAssistant(item)))) return false
   if (ai?.id === 'railway' && Array.isArray(ai.meters) && ai.meters.length) {
     if (!Number.isFinite(ai.spent) || ai.spent < 0 || (ai.forecast != null && !Number.isFinite(ai.forecast))) return false
     if (!ai.meters.every(m => {
@@ -42,8 +44,8 @@ export function poll(path, interval, timeout, onData, onError) {
     if (busy || document.hidden) return
     clearTimeout(timer)
     busy = true
+    let data
     try {
-      let data
       try {
         data = await read(path, timeout)
       } catch (error) {
@@ -58,7 +60,9 @@ export function poll(path, interval, timeout, onData, onError) {
     } finally {
       busy = false
       const delay = failures ? Math.min(interval, 15000, 1000 * 2 ** Math.min(failures, 4)) : interval
-      timer = setTimeout(refresh, delay)
+      const railway = data?.ais?.find(ai => ai.id === 'railway')
+      const loading = railway?.loading || railway?.others?.some(item => item.loading)
+      timer = setTimeout(refresh, loading ? 3000 : delay)
     }
   }
 }

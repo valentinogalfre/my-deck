@@ -363,3 +363,30 @@ dd { overflow-wrap:anywhere }
   [data-id="railway"] .meter .label { font-size:11px }
   .facts dd { font-size:16px }
 }
+[data-id="railway"] .plan,[data-id="railway"] .activity { text-transform:none; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+[data-id="railway"] .plan { max-width:calc(100% - 50px) }
+[data-id="railway"] .plan::first-letter,[data-id="railway"] .activity::first-letter { text-transform:none }
+.foot[data-tone="workspace"] i { background:var(--accent) }
+.workspace { display:grid; gap:7px; padding-top:14px; border-top:1px solid var(--edge) }
+.workspace h3 { margin:0; font-size:16px; color:#d4caff }
+.bill { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 14px }
+.bill strong { font:500 21px var(--mono) }
+.bill span { color:#c5cedf; font-size:13px }
+.workspace .meters { margin:6px 0; gap:12px }
+.workspace .meter { font-size:14px; gap:4px }
+.workspace .meter strong { font-size:17px }
+.workspace .reset { font-size:13px }
+@media (max-width:600px) {
+  [data-id="railway"] .plan { max-width:calc(100% - 40px); letter-spacing:-.03em }
+}
+@media (min-width:740px) and (max-height:730px) {
+  dialog[data-id="railway"] { width:min(720px,94vw); max-height:94vh }
+  [data-id="railway"] .sheet { padding:20px 24px }
+  [data-id="railway"] #content { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 24px; align-items:start }
+  [data-id="railway"] #content > :not(.workspace) { grid-column:1/-1 }
+  [data-id="railway"] .detail-head .character { width:58px }
+  [data-id="railway"] .detail-head { gap:0 12px }
+  [data-id="railway"] .action { padding:9px }
+  .workspace { padding-top:11px }
+  .workspace .meters { gap:9px }
+}

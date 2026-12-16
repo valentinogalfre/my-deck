@@ -225,7 +225,7 @@ function updateCards() {
     card.classList.remove('loading')
     card.disabled = !ai
     const railway = ai?.id === 'railway' && Number.isFinite(ai.spent)
-    card.querySelector('.plan').textContent = railway ? usd(ai.spent) + ' en uso' : ai?.plan || ''
+    card.querySelector('.plan').textContent = railway ? (ai.alias ? ai.alias + ' · ' : '') + usd(ai.spent) : ai?.alias || ai?.plan || ''
     const meters = card.querySelector('.meters')
     const detail = ai?.detail || ''
     const available = Boolean(ai?.meters.length)
@@ -236,7 +236,9 @@ function updateCards() {
     if (rejected) note = 'Revisá la sesión en la Mac'
     if (reason === 'sin sesión' || reason === 'sin sesiones') note = 'Abrí ' + ai.name + ' en la Mac'
     if (reason.includes('(429)')) note = 'Se reintenta en unos minutos'
-    if (available) {
+    if (ai?.loading) {
+      meters.replaceChildren(el('strong', '', 'Consultando…'), el('span', '', 'Gastos de Railway'))
+    } else if (available) {
       if (meters.classList.contains('empty')) meters.replaceChildren()
       updateMeters(meters, ai)
     } else {
@@ -253,9 +255,15 @@ function updateCards() {
         ai.soft > 0 && ai.spent >= ai.soft ? 'Alerta alcanzada' :
         ai.forecast != null ? 'Proyección ' + usd(ai.forecast) : 'Ciclo en curso'
     }
+    const secondary = ai?.others?.[0]
+    if (secondary) {
+      const cost = Number.isFinite(secondary.spent) ? usd(secondary.spent) : secondary.loading ? '…' : 'Sin lectura'
+      label = secondary.alias + ' · ' + cost + (secondary.stale ? ' *' : '')
+    }
     if (ai?.stale) label = 'Lectura de las ' + timeFormat.format(new Date(ai.measuredAt))
     if (offline) label = state ? 'Última lectura · ' + timeFormat.format(new Date(ai?.measuredAt || state.updatedAt)) : 'Buscando la Mac'
-    footer.dataset.tone = offline || ai?.stale ? 'off' : high ? 'warn' : available || activity ? 'ok' : 'off'
+    footer.dataset.tone = offline || ai?.stale ? 'off' : secondary ? 'workspace' :
+      high ? 'warn' : available || activity ? 'ok' : 'off'
     footer.querySelector('.activity').textContent = label
   })
 }
@@ -285,6 +293,32 @@ function action(label, callback) {
   const button = el('button', 'action', label)
   button.onclick = callback
   return button
+}
+
+function railwayDetail(item) {
+  const row = el('section', 'workspace')
+  row.append(el('h3', '', item.workspaceName || item.alias))
+  if (!Number.isFinite(item.spent)) {
+    row.append(el('small', '', item.detail))
+    return row
+  }
+  const line = el('div', 'bill')
+  line.append(el('strong', '', usd(item.spent)))
+  if (item.forecast != null) line.append(el('span', '', 'Proyección ' + usd(item.forecast)))
+  row.append(line)
+  if (item.meters.length) {
+    const limits = el('div', 'meters')
+    updateMeters(limits, item)
+    row.append(limits)
+  } else row.append(el('small', '', 'Sin alerta ni tope configurados'))
+  if (item.cycleEnd) {
+    const date = new Date(item.cycleEnd).toLocaleString('es-AR', {
+      timeZone: zone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    })
+    row.append(el('small', '', 'Cierre · ' + date))
+  }
+  if (item.stale) row.append(el('small', '', 'Última lectura válida · ' + timeFormat.format(new Date(item.measuredAt))))
+  return row
 }
 
 function renderPane() {
@@ -382,32 +416,23 @@ function renderPane() {
       heading.prepend(mascot)
     }
     sheet.append(heading)
-    if (ai.id === 'railway' && Number.isFinite(ai.spent)) {
-      const projection = ai.forecast == null ? '' : ' · Proyección ' + usd(ai.forecast)
-      sheet.append(el('p', '', 'Consumo ' + usd(ai.spent) + projection))
-    }
-    for (const m of ai.meters) {
-      const row = el('div', 'detail-row')
-      if (ai.id === 'railway') {
-        const soft = m.label === 'Alerta'
-        const limit = soft ? ai.soft : ai.hard
-        row.append(el('b', '', (soft ? 'Alerta de gasto' : 'Tope de servicio') + ' · ' + usd(limit)),
-          el('span', '', ai.spent < limit ? 'Quedan ' + usd(limit - ai.spent) : 'Umbral alcanzado'),
-          el('small', '', soft ? 'Railway te avisa y los servicios siguen activos.' : 'Si superás el tope, Railway detiene los servicios.'))
-      } else {
+    if (ai.id === 'railway') {
+      for (const item of [ai, ...(ai.others || [])]) sheet.append(railwayDetail(item))
+      sheet.append(el('small', '', 'La alerta envía un aviso. Si superás el tope de un workspace, Railway detiene sus servicios.'))
+    } else {
+      for (const m of ai.meters) {
+        const row = el('div', 'detail-row')
         row.append(el('b', '', meterTitle(m.label)),
           el('span', '', `${percentText(m.percent, false)} usado · ${percentText(m.percent, true)} disponible`))
-      }
-      const date = m.resetsAt && new Date(m.resetsAt).toLocaleString('es-AR', {
-        timeZone: zone, hourCycle: 'h23', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
-      })
-      if (ai.id !== 'railway' || m === ai.meters[ai.meters.length - 1]) {
+        const date = m.resetsAt && new Date(m.resetsAt).toLocaleString('es-AR', {
+          timeZone: zone, hourCycle: 'h23', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+        })
         row.append(el('small', '', date ? `Reinicio · ${date}` : m.reset || 'Sin fecha de reinicio'))
+        sheet.append(row)
       }
-      sheet.append(row)
     }
     if (ai.stale) sheet.append(el('p', '', 'Se muestra la última lectura válida. Deck vuelve a consultar automáticamente.'))
-    if (ai.detail) sheet.append(el('p', 'activity', ai.detail.includes('(401)') ? `${brand.name} rechazó la consulta de cupo (401). Revisá la sesión en la Mac.` : ai.detail))
+    if (ai.id !== 'railway' && ai.detail) sheet.append(el('p', 'activity', ai.detail.includes('(401)') ? `${brand.name} rechazó la consulta de cupo (401). Revisá la sesión en la Mac.` : ai.detail))
     sheet.append(action('Actualizar lectura', refresh))
   }
   if (state) {
@@ -524,7 +549,8 @@ const pollSystem = poll('system', 10000, 6000, data => {
 })
 
 const pollQuotas = poll('state', 30000, 22000, (next, manual) => {
-  const changed = state?.updatedAt !== next.updatedAt
+  const changed = state?.updatedAt !== next.updatedAt ||
+    JSON.stringify(state?.ais[3]) !== JSON.stringify(next.ais[3])
   readings.state = { at: Date.parse(next.updatedAt), error: '' }
   offline = false
   state = next

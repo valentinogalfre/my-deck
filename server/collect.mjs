@@ -5,15 +5,15 @@ import { join } from 'node:path'
 import { hqToken, origin } from './hq-auth.mjs'
 
 const home = homedir()
-const workspace = (await readFile(join(home, '.config', 'my-deck', 'railway-workspace'), 'utf8')
+const workspaceConfig = (await readFile(join(home, '.config', 'my-deck', 'railway-workspace'), 'utf8')
   .catch(error => {
     if (error.code !== 'ENOENT') throw error
     return ''
   })).trim()
 
-function exec(cmd, args, timeout = 5000) {
+function exec(cmd, args, timeout = 5000, env = process.env) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout, maxBuffer: 2_000_000 }, (err, stdout) => {
+    execFile(cmd, args, { timeout, env, maxBuffer: 2_000_000 }, (err, stdout) => {
       resolve(err ? null : String(stdout || ''))
     }).stdin.end()
   })
@@ -551,20 +551,24 @@ export function parseRailway(usage) {
   const detail = spent == null || spent < 0 ? 'No se pudo leer el gasto' :
     meters.length ? null : 'Sin límites configurados'
   const result = card({ id: 'railway', name: 'Railway', meters, detail })
-  return spent != null && spent >= 0 ? { ...result, spent, soft, hard, forecast } : result
+  const cycleEnd = Date.parse(reset) || null
+  return spent != null && spent >= 0 ? { ...result, spent, soft, hard, forecast, cycleEnd } : result
 }
 
-async function readRailway() {
+async function readRailway(id) {
   const cli = process.arch === 'arm64' ? '/opt/homebrew/bin/railway' : '/usr/local/bin/railway'
-  const raw = await exec(cli, ['usage', '--workspace', workspace, '--json'], 10000)
+  const raw = await exec(cli, ['usage', '--workspace', id, '--json'], 35000, { ...process.env, CI: 'true' })
   if (raw) {
     try {
-      return parseRailway(JSON.parse(raw))
+      const usage = JSON.parse(raw)
+      if (usage.workspace?.id === id && typeof usage.workspace.name === 'string') {
+        return { ...parseRailway(usage), workspaceName: usage.workspace.name }
+      }
     } catch {
       return card({ id: 'railway', name: 'Railway', detail: 'Respuesta inválida de Railway' })
     }
   }
-  return card({ id: 'railway', name: 'Railway', detail: 'Revisá railway login en la Mac' })
+  return card({ id: 'railway', name: 'Railway', detail: 'Railway no respondió. Se reintenta en un minuto.' })
 }
 
 export function parseHq(result) {
@@ -637,11 +641,11 @@ export function cachedReading(read, interval) {
       } else {
         failure = reading
       }
-      next = now + interval
+      next = now + (failure && reading.id === 'railway' ? 60000 : interval)
     }
     if (!last || now - last.measuredAt >= 30 * 60000) return failure
     const meters = last.meters.filter(m => !m.resetsAt || m.resetsAt > now)
-    if (last.meters.length && !meters.length) {
+    if ((last.cycleEnd && last.cycleEnd <= now) || (last.meters.length && !meters.length)) {
       next = 0
       return failure || card({ id: last.id, name: last.name, detail: 'Esperando el nuevo ciclo' })
     }
@@ -651,13 +655,36 @@ export function cachedReading(read, interval) {
 
 const claudeUsage = cachedReading(readClaude, 5 * 60000)
 const grokUsage = cachedReading(readGrok, 60000)
-const fourthCard = workspace ? cachedReading(readRailway, 10 * 60000) : readCursor
+// Railway usage can take tens of seconds. Update each workspace independently
+// so a slow CLI never holds up HQ or the other three cards.
+const workspaces = workspaceConfig.split(/\r?\n/).filter(Boolean).map((line, index) => {
+  const [id, ...label] = line.trim().split(/\s+/)
+  const read = cachedReading(() => readRailway(id), 10 * 60000)
+  let pending
+  let current = { ...card({ id: 'railway', name: 'Railway', detail: 'Consultando Railway…' }), workspaceName: null, cycleEnd: null, loading: true }
+  return () => {
+    if (!pending) {
+      pending = read().then(value => { current = value }).finally(() => { pending = null })
+    }
+    const alias = label.join(' ') || current.workspaceName || 'Workspace ' + (index + 1)
+    if (current.cycleEnd && current.cycleEnd <= Date.now()) {
+      return { ...card({ id: 'railway', name: 'Railway', detail: 'Esperando el nuevo ciclo' }), alias, loading: true }
+    }
+    return { ...current, alias }
+  }
+})
+
+export function railwayCard() {
+  if (!workspaces.length) return null
+  const [primary, ...others] = workspaces.map(read => read())
+  return { ...primary, others }
+}
 
 export async function collect() {
   const [claude, grok, fourth, hq, claudeFiles, grokFiles, codexFiles] = await Promise.all([
     claudeUsage(),
     grokUsage(),
-    fourthCard(),
+    workspaces.length ? null : readCursor(),
     readHq(),
     recentJsonl(join(home, '.claude', 'projects'), 2),
     recentJsonl(join(home, '.grok', 'agent-host-daemon', 'projects'), 4),
@@ -675,7 +702,7 @@ export async function collect() {
       withActivity(claude, claudeAct),
       withActivity(codex, codexAct),
       withActivity(grok, grokAct),
-      fourth,
+      fourth ?? railwayCard(),
     ],
     hq,
   }

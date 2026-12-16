@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { extname, join, normalize, sep } from 'node:path'
 import { networkInterfaces } from 'node:os'
 import { readSystem } from './system.mjs'
-import { collect } from './collect.mjs'
+import { collect, railwayCard } from './collect.mjs'
 
 const PORT = Number(process.env.PORT || 4747)
 const ROOT = join(import.meta.dirname, '..', 'public')
@@ -22,7 +22,11 @@ let cachedAt = 0
 const TTL = 60_000
 
 async function state() {
-  if (cache && Date.now() - cachedAt < TTL) return cache
+  const railway = railwayCard()
+  if (cache && Date.now() - cachedAt < TTL) {
+    if (!railway) return cache
+    return { ...cache, ais: [...cache.ais.slice(0, 3), railway] }
+  }
   if (!pending) {
     pending = collect()
       .then((value) => {
@@ -87,6 +91,7 @@ const server = createServer(async (req, res) => {
 
 const host = process.env.HOST || '0.0.0.0'
 server.listen(PORT, host, () => {
+  railwayCard()
   const locals = lanAddresses()
   console.log(`deck en http://127.0.0.1:${PORT}`)
   if (host !== '0.0.0.0') return

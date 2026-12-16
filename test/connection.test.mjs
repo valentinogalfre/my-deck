@@ -41,3 +41,16 @@ test('Railway can take the fourth slot without invalidating the tablet connectio
   ais.pop()
   await assert.rejects(read('state', 1000), /Respuesta inválida/)
 })
+
+test('the tablet accepts a separate unmetered Railway workspace and rejects malformed thresholds', async t => {
+  const secondary = { id: 'railway', name: 'Railway', spent: 5, meters: [] }
+  const primary = {
+    id: 'railway', name: 'Railway', spent: 50, soft: 60, hard: 150,
+    meters: [{ label: 'Alerta', percent: 83.3 }], others: [secondary],
+  }
+  const state = { ais: [...assistants.slice(0, 3), primary], hq: {}, updatedAt: new Date().toISOString() }
+  t.mock.method(globalThis, 'fetch', async () => Response.json(state))
+  assert.deepEqual(await read('state', 1000), state)
+  secondary.meters.push({ label: 'Tope', percent: 50 })
+  await assert.rejects(read('state', 1000), /Respuesta inválida/)
+})

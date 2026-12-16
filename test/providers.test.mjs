@@ -76,6 +76,7 @@ test('a new Railway cycle never retains a previous bill or removed limits', asyn
   now += 500
   assert.equal((await get()).spent, undefined)
   usage.currentUsageDollars = 23
+  usage.billingPeriod.end = new Date(now + 1500).toISOString()
   usage.usageLimit = { softLimit: 0, hardLimit: 0 }
   const next = await get()
   assert.equal(next.spent, 23)
