@@ -32,3 +32,12 @@ test('a broken meter cannot take down the four assistant cards', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => Response.json({ ais, hq: {}, updatedAt: new Date().toISOString() }))
   await assert.rejects(read('state', 1000), /Respuesta inválida/)
 })
+
+test('Railway can take the fourth slot without invalidating the tablet connection', async t => {
+  const ais = [...assistants.slice(0, 3), { id: 'railway', name: 'Railway', meters: [] }]
+  const state = { ais, hq: {}, updatedAt: new Date().toISOString() }
+  t.mock.method(globalThis, 'fetch', async () => Response.json(state))
+  assert.deepEqual(await read('state', 1000), state)
+  ais.pop()
+  await assert.rejects(read('state', 1000), /Respuesta inválida/)
+})

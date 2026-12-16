@@ -57,9 +57,9 @@ const server = createServer(async (req, res) => {
         'cache-control': 'no-store',
       })
       res.end(body)
-    } catch (error) {
+    } catch {
       res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
-      res.end(JSON.stringify({ error: error instanceof Error ? error.message : 'error' }))
+      res.end(JSON.stringify({ error: 'Lectura no disponible' }))
     }
     return
   }

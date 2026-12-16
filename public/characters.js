@@ -47,6 +47,22 @@ const characters = {
     <g class="eyes" fill="white"><rect x="41" y="49" width="6" height="13" rx="3"/><rect x="60" y="47" width="6" height="13" rx="3"/></g>
     <path fill="white" d="m91 8 2 7 7 2-7 2-2 7-2-7-7-2 7-2ZM18 35l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5Z"/>
 `,
+  railway: `
+    <defs>
+      <linearGradient id="train" x2=".25" y2="1"><stop stop-color="#fff"/><stop offset=".45" stop-color="#c9baff"/><stop offset="1" stop-color="#8266db"/></linearGradient>
+      <linearGradient id="windscreen" x2=".3" y2="1"><stop stop-color="#483e7a"/><stop offset="1" stop-color="#171534"/></linearGradient>
+    </defs>
+    <g transform="rotate(7 60 60)">
+      <path d="M43 86 20 109m56-23 23 23M34 99h52M28 106h63" stroke="#b4a0f5" stroke-width="4" stroke-linecap="round"/>
+      <rect x="42" y="10" width="36" height="13" rx="6" fill="#a798dc"/>
+      <rect x="20" y="15" width="80" height="79" rx="23" fill="url(#train)" stroke="#edeaff" stroke-width="1.6"/>
+      <rect x="28" y="28" width="64" height="41" rx="14" fill="url(#windscreen)" stroke="#fff" stroke-width="2"/>
+      <path d="m35 52 16-19h10L36 61Z" fill="#fff" opacity=".09"/>
+      <g class="eyes" fill="#e5dfff"><rect x="46" y="41" width="6" height="14" rx="3"/><rect x="68" y="41" width="6" height="14" rx="3"/></g>
+      <path d="M52 80h16" stroke="#58419d" stroke-width="4" stroke-linecap="round"/>
+      <g fill="#fff6cd"><circle cx="36" cy="79" r="5"/><circle cx="84" cy="79" r="5"/></g>
+    </g>
+    <path d="m104 11 2 7 7 2-7 2-2 7-2-7-7-2 7-2ZM12 61l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5Z" fill="#e7dfff"/>`,
   cursor: `
     <defs>
       <linearGradient id="top" x2="1" y2=".4"><stop stop-color="#fff"/><stop offset="1" stop-color="#bca6ff"/></linearGradient>

@@ -38,7 +38,7 @@
           <button class="connection" id="connection" aria-label="Estado de la conexión y fluidez"><i></i><span id="status" role="status">Conectando</span></button>
           <button id="refresh-data" class="icon" title="Actualizar lecturas" aria-label="Actualizar lecturas"><svg><use href="#refresh"/></svg></button>
           <button id="motion" class="icon" aria-label="Pausar animaciones" title="Pausar animaciones"><svg><use href="#pause"/></svg></button>
-          <button id="hq" title="Hoy en galfredev HQ"><svg><use href="#hq-mark"/></svg>HQ</button>
+          <button id="hq" title="Hoy en galfredev HQ"><svg><use href="#hq-mark"/></svg>HQ<span id="today" hidden></span></button>
           <button id="full" class="icon" title="Pantalla completa" aria-label="Pantalla completa"><svg><use href="#expand"/></svg></button>
         </div>
       </header>
@@ -59,7 +59,7 @@
       </section>
       <section aria-labelledby="ai-title">
         <div class="section-head">
-          <h1 id="ai-title">Uso de IA</h1>
+          <h1 id="ai-title">Uso y límites</h1>
           <div class="switch" role="group" aria-label="Mostrar cupo">
             <button aria-pressed="true" id="used">Usado</button>
             <button aria-pressed="false" id="available">Disponible</button>
@@ -74,7 +74,6 @@
         </div>
         <div class="system" id="system"></div>
       </section>
-      <aside id="today" hidden aria-label="Hoy en HQ"></aside>
       <p id="notice" role="status"></p>
     </main>
     <dialog aria-labelledby="title">

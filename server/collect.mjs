@@ -2,14 +2,20 @@ import { execFile } from 'node:child_process'
 import { open, readFile, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { hqToken, origin } from './hq-auth.mjs'
 
 const home = homedir()
+const workspace = (await readFile(join(home, '.config', 'my-deck', 'railway-workspace'), 'utf8')
+  .catch(error => {
+    if (error.code !== 'ENOENT') throw error
+    return ''
+  })).trim()
 
 function exec(cmd, args, timeout = 5000) {
   return new Promise((resolve) => {
     execFile(cmd, args, { timeout, maxBuffer: 2_000_000 }, (err, stdout) => {
       resolve(err ? null : String(stdout || ''))
-    })
+    }).stdin.end()
   })
 }
 
@@ -209,8 +215,14 @@ function pickGrokEntry(auth) {
 }
 
 export async function readGrok() {
-  const auth = await readJson(join(process.env.GROK_HOME || join(home, '.grok'), 'auth.json'))
-  const entry = pickGrokEntry(auth)
+  const path = join(process.env.GROK_HOME || join(home, '.grok'), 'auth.json')
+  const auth = await readJson(path)
+  let entry = pickGrokEntry(auth)
+  if (!entry && !process.env.GROK_HOME && Object.values(auth || {}).some(item => item?.refresh_token)) {
+    // Let the installed CLI manage its own session without sending a prompt.
+    await exec(join(home, '.grok', 'bin', 'grok'), ['models'], 7000)
+    entry = pickGrokEntry(await readJson(path))
+  }
   if (!entry) return card({ id: 'grok', name: 'Grok', detail: 'sin sesión' })
   try {
     const headers = { authorization: `Bearer ${entry.key}` }
@@ -524,45 +536,67 @@ function withActivity(entry, activity) {
   return { ...entry, detail: `${entry.detail} · ${activity}` }
 }
 
-async function hqToken() {
-  if (process.env.HQ_TOKEN) return process.env.HQ_TOKEN.trim()
-  const file = await readFile(join(home, '.config', 'my-deck', 'hq-token'), 'utf8').catch(() => null)
-  if (file && file.trim()) return file.trim()
-  return null
+export function parseRailway(usage) {
+  const spent = num(usage, 'currentUsageDollars')
+  const soft = num(usage?.usageLimit, 'softLimit')
+  const hard = num(usage?.usageLimit, 'hardLimit')
+  const forecast = num(usage, 'estimatedBillDollars')
+  const reset = usage?.billingPeriod?.end
+  const meters = []
+  if (spent != null && spent >= 0) {
+    for (const [label, limit] of Object.entries({ Alerta: soft, Tope: hard })) {
+      if (limit > 0) meters.push({ label, percent: spent * 100 / limit, reset })
+    }
+  }
+  const detail = spent == null || spent < 0 ? 'No se pudo leer el gasto' :
+    meters.length ? null : 'Sin límites configurados'
+  const result = card({ id: 'railway', name: 'Railway', meters, detail })
+  return spent != null && spent >= 0 ? { ...result, spent, soft, hard, forecast } : result
 }
 
-function moneyText(value) {
-  if (!value) return null
-  if (typeof value === 'string') return value
-  if (typeof value.texto === 'string') return value.texto
-  if (value.ARS?.texto) return value.ARS.texto
-  if (value.total?.texto) return value.total.texto
-  const totals = value.total || value
-  const parts = []
-  for (const amount of Object.values(totals)) {
-    if (!amount || typeof amount !== 'object') continue
-    if (typeof amount.texto === 'string') parts.push(amount.texto)
+async function readRailway() {
+  const cli = process.arch === 'arm64' ? '/opt/homebrew/bin/railway' : '/usr/local/bin/railway'
+  const raw = await exec(cli, ['usage', '--workspace', workspace, '--json'], 10000)
+  if (raw) {
+    try {
+      return parseRailway(JSON.parse(raw))
+    } catch {
+      return card({ id: 'railway', name: 'Railway', detail: 'Respuesta inválida de Railway' })
+    }
   }
-  return parts[0] || null
+  return card({ id: 'railway', name: 'Railway', detail: 'Revisá railway login en la Mac' })
+}
+
+export function parseHq(result) {
+  if (result?.isError) return null
+  const text = result?.content?.find(c => c.type === 'text')?.text?.trim()
+  const wrapped = text?.match(/^<datos_no_confiables\b[^>]*>([\s\S]*)<\/datos_no_confiables>$/)
+  const data = result?.structuredContent ?? (text ? JSON.parse(wrapped?.[1] ?? text) : result)
+  if (!Number.isSafeInteger(data?.tareas?.hoy)) return null
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null
+  const money = value => typeof value?.texto === 'string' && /^(?:US)?\$[ \d.,-]+$/.test(value.texto) ? value.texto : null
+  const totals = data.cobros?.total
+  const amounts = [money(totals?.ARS), money(totals?.USD)].filter(Boolean)
+  return {
+    connected: true,
+    detail: null,
+    aCobrar: amounts.join(' · ') || (totals && !Object.keys(totals).length ? 'Sin saldo' : null),
+    facturado: money(data.facturado_mes),
+    tareasHoy: count(data.tareas.hoy),
+    vencidas: count(data.tareas.vencidas),
+    cuotas: count(data.cobros?.cuotas_vencidas),
+    incidentes: count(data.incidentes_abiertos),
+    leads: count(data.leads?.nuevos),
+  }
 }
 
 export async function readHq() {
-  const token = await hqToken()
-  const empty = {
-    connected: false,
-    detail: 'falta el token en ~/.config/my-deck/hq-token',
-    aCobrar: null,
-    facturado: null,
-    tareasHoy: null,
-    vencidas: null,
-    cuotas: null,
-    incidentes: null,
-    leads: null,
-    tarea: null,
-  }
-  if (!token) return empty
+  const empty = { connected: false, detail: 'Vinculá HQ desde la Mac con node scripts/connect-hq.mjs.' }
   try {
-    const res = await fetch('https://hq.galfredev.com/api/mcp', {
+    const token = await hqToken()
+    if (!token) return empty
+    const res = await fetch(origin + '/api/mcp', {
+      redirect: 'error',
       method: 'POST',
       signal: AbortSignal.timeout(10000),
       headers: {
@@ -577,39 +611,53 @@ export async function readHq() {
         params: { name: 'hq_hoy', arguments: {} },
       }),
     })
-    if (!res.ok) {
-      return { ...empty, detail: res.status === 401 ? 'el token de HQ no entra' : `HQ respondió ${res.status}` }
-    }
+    if (res.status === 401 || res.status === 403) return empty
+    if (!res.ok) return { ...empty, detail: `HQ respondió ${res.status}` }
     const payload = await res.json()
-    const text = payload?.result?.content?.find((c) => c.type === 'text')?.text
-    const data = text ? JSON.parse(text) : payload?.result
-    if (!data || payload?.result?.isError) {
-      return { ...empty, detail: 'HQ no devolvió el día' }
-    }
-    const lista = data.tareas?.lista
-    const first = Array.isArray(lista) ? lista[0] : null
-    return {
-      connected: true,
-      detail: null,
-      aCobrar: moneyText(data.cobros?.total),
-      facturado: moneyText(data.facturado_mes),
-      tareasHoy: data.tareas?.hoy ?? null,
-      vencidas: data.tareas?.vencidas ?? null,
-      cuotas: data.cobros?.cuotas_vencidas ?? null,
-      incidentes: data.incidentes_abiertos ?? null,
-      leads: data.leads?.nuevos ?? null,
-      tarea: first?.titulo || first?.title || null,
-    }
-  } catch {
-    return { ...empty, detail: 'no llegué a HQ' }
+    return parseHq(payload.result) || { ...empty, detail: 'HQ no devolvió el resumen.' }
+  } catch (error) {
+    if (error.message?.startsWith('HQ OAuth HTTP 4')) return empty
+    return { ...empty, detail: 'No se pudo consultar HQ. Deck va a reintentar.' }
   }
 }
 
+// Each provider has its own refresh interval. A temporary outage must not
+// erase a valid reading or carry it across a quota reset.
+export function cachedReading(read, interval) {
+  let last
+  let next = 0
+  let failure
+  return async () => {
+    const now = Date.now()
+    if (now >= next) {
+      const reading = await read()
+      if (reading.meters.length || Number.isFinite(reading.spent)) {
+        last = { ...reading, measuredAt: now }
+        failure = null
+      } else {
+        failure = reading
+      }
+      next = now + interval
+    }
+    if (!last || now - last.measuredAt >= 30 * 60000) return failure
+    const meters = last.meters.filter(m => !m.resetsAt || m.resetsAt > now)
+    if (last.meters.length && !meters.length) {
+      next = 0
+      return failure || card({ id: last.id, name: last.name, detail: 'Esperando el nuevo ciclo' })
+    }
+    return { ...last, meters, stale: Boolean(failure), detail: failure?.detail || last.detail }
+  }
+}
+
+const claudeUsage = cachedReading(readClaude, 5 * 60000)
+const grokUsage = cachedReading(readGrok, 60000)
+const fourthCard = workspace ? cachedReading(readRailway, 10 * 60000) : readCursor
+
 export async function collect() {
-  const [claude, grok, cursor, hq, claudeFiles, grokFiles, codexFiles] = await Promise.all([
-    readClaude(),
-    readGrok(),
-    readCursor(),
+  const [claude, grok, fourth, hq, claudeFiles, grokFiles, codexFiles] = await Promise.all([
+    claudeUsage(),
+    grokUsage(),
+    fourthCard(),
     readHq(),
     recentJsonl(join(home, '.claude', 'projects'), 2),
     recentJsonl(join(home, '.grok', 'agent-host-daemon', 'projects'), 4),
@@ -627,7 +675,7 @@ export async function collect() {
       withActivity(claude, claudeAct),
       withActivity(codex, codexAct),
       withActivity(grok, grokAct),
-      cursor,
+      fourth,
     ],
     hq,
   }

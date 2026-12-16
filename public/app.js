@@ -23,6 +23,7 @@ const brands = [
   { id: 'claude', name: 'Claude', source: 'Claude Code · Anthropic', whisper: 'sigo acá.' },
   { id: 'codex', name: 'Codex', source: 'Última sesión con cupo de Codex', whisper: 'compilando el silencio' },
   { id: 'grok', name: 'Grok', source: 'Créditos de Grok CLI', whisper: 'no, no aluciné' },
+  { id: 'railway', name: 'Railway', source: 'Gasto del ciclo · Railway CLI', whisper: 'Próxima parada, producción.' },
   { id: 'cursor', name: 'Cursor', source: 'Plan y consumo de Cursor', whisper: 'tab.' },
 ]
 const media = matchMedia('(prefers-reduced-motion: reduce)')
@@ -153,7 +154,12 @@ function meterTitle(label) {
   return title.charAt(0).toUpperCase() + title.slice(1)
 }
 
-function updateMeters(container, meters) {
+function usd(amount) {
+  return 'USD ' + amount.toLocaleString('es-AR', { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 })
+}
+
+function updateMeters(container, ai) {
+  const meters = ai.meters.slice(0, 2)
   while (container.children.length > meters.length) container.lastElementChild.remove()
   meters.forEach((meter, index) => {
     let row = container.children[index]
@@ -170,7 +176,11 @@ function updateMeters(container, meters) {
     roll(row.querySelector('strong'), percentText(meter.percent, remaining))
     row.style.setProperty('--fill', String(value / 100))
     const reset = row.querySelector('.reset')
-    reset.textContent = meter.resetsAt ? remainingTime(meter.resetsAt, Date.now()) : meter.reset || ''
+    if (ai.id === 'railway') {
+      const limit = meter.label === 'Alerta' ? ai.soft : ai.hard
+      row.querySelector('.label').textContent = meter.label + ' · ' + usd(limit)
+      reset.textContent = ai.spent >= limit ? 'Umbral alcanzado' : 'Quedan ' + usd(limit - ai.spent)
+    } else reset.textContent = meter.resetsAt ? remainingTime(meter.resetsAt, Date.now()) : meter.reset || ''
   })
 }
 
@@ -194,18 +204,28 @@ function buildCard(brand, index) {
   return card
 }
 
-const cards = brands.map(buildCard)
+const cards = brands.slice(0, 4).map(buildCard)
 
 function updateCards() {
   get('used').setAttribute('aria-pressed', String(!remaining))
   get('available').setAttribute('aria-pressed', String(remaining))
   get('available').parentElement.classList.toggle('right', remaining)
-  cards.forEach((card, i) => {
-    const ai = state?.ais.find(a => a.id === brands[i].id)
+  const fourth = state?.ais.find(a => a.id === 'railway' || a.id === 'cursor')
+  if (fourth && fourth.id !== cards[3].dataset.id) {
+    if (pane === cards[3].dataset.id) {
+      pane = ''
+      dialog.close()
+    }
+    cards[3].remove()
+    cards[3] = buildCard(brands.find(b => b.id === fourth.id), 3)
+  }
+  cards.forEach(card => {
+    const ai = state?.ais.find(a => a.id === card.dataset.id)
     if (!state && !offline) return
     card.classList.remove('loading')
     card.disabled = !ai
-    card.querySelector('.plan').textContent = ai?.plan || ''
+    const railway = ai?.id === 'railway' && Number.isFinite(ai.spent)
+    card.querySelector('.plan').textContent = railway ? usd(ai.spent) + ' en uso' : ai?.plan || ''
     const meters = card.querySelector('.meters')
     const detail = ai?.detail || ''
     const available = Boolean(ai?.meters.length)
@@ -218,7 +238,7 @@ function updateCards() {
     if (reason.includes('(429)')) note = 'Se reintenta en unos minutos'
     if (available) {
       if (meters.classList.contains('empty')) meters.replaceChildren()
-      updateMeters(meters, ai.meters)
+      updateMeters(meters, ai)
     } else {
       meters.replaceChildren(el('strong', '', ai ? (reason.startsWith('sin sesi') ? 'Sin sesión' : 'Cupo no disponible') : 'Sin lectura'), el('span', '', note))
     }
@@ -226,9 +246,17 @@ function updateCards() {
     const full = ai?.meters.some(m => m.percent >= 100)
     const high = ai?.meters.some(m => m.percent >= 90)
     const footer = card.querySelector('.foot')
-    footer.dataset.tone = offline ? 'off' : full || high ? 'warn' : available || activity ? 'ok' : 'off'
-    footer.querySelector('.activity').textContent = offline ? (state ? 'Última lectura · ' + timeFormat.format(new Date(state.updatedAt)) : 'Buscando la Mac') : full ? 'Límite alcanzado' :
-      high ? 'Cerca del límite' : activity?.replace('última actividad ', 'Activo ') || (available ? 'Conectado' : 'Sin medición')
+    let label = full ? 'Límite alcanzado' : high ? 'Cerca del límite' :
+      activity?.replace('última actividad ', 'Activo ') || (available ? 'Conectado' : 'Sin medición')
+    if (railway && available) {
+      label = ai.hard > 0 && ai.spent >= ai.hard ? 'Tope alcanzado' :
+        ai.soft > 0 && ai.spent >= ai.soft ? 'Alerta alcanzada' :
+        ai.forecast != null ? 'Proyección ' + usd(ai.forecast) : 'Ciclo en curso'
+    }
+    if (ai?.stale) label = 'Lectura de las ' + timeFormat.format(new Date(ai.measuredAt))
+    if (offline) label = state ? 'Última lectura · ' + timeFormat.format(new Date(ai?.measuredAt || state.updatedAt)) : 'Buscando la Mac'
+    footer.dataset.tone = offline || ai?.stale ? 'off' : high ? 'warn' : available || activity ? 'ok' : 'off'
+    footer.querySelector('.activity').textContent = label
   })
 }
 
@@ -243,8 +271,8 @@ for (const key of ['used', 'available']) {
 function facts(hq) {
   const list = el('dl', 'facts')
   for (const [label, value] of [
-    ['A cobrar', hq.aCobrar], ['Facturado', hq.facturado], ['Tareas hoy', hq.tareasHoy],
-    ['Vencidas', hq.vencidas], ['Cuotas vencidas', hq.cuotas], ['Sitios caídos', hq.incidentes], ['Leads', hq.leads],
+    ['A cobrar', hq.aCobrar], ['Facturado este mes', hq.facturado], ['Tareas hoy', hq.tareasHoy],
+    ['Vencidas', hq.vencidas], ['Cuotas vencidas', hq.cuotas], ['Incidentes abiertos', hq.incidentes], ['Leads nuevos', hq.leads],
   ]) {
     const item = el('div')
     item.append(el('dt', '', label), el('dd', '', String(value ?? '—')))
@@ -288,7 +316,7 @@ function renderPane() {
   }
   if (pane === 'connection') {
     title.textContent = 'Conexión con la Mac'
-    for (const [key, label] of [['system', 'Sistema'], ['state', 'Cupos de IA']]) {
+    for (const [key, label] of [['system', 'Sistema'], ['state', 'Uso y límites']]) {
       const row = el('div', 'detail-row')
       row.id = 'source-' + key
       row.append(el('b', '', label), el('span'), el('small'))
@@ -324,10 +352,8 @@ function renderPane() {
     const hq = state?.hq
     if (hq?.connected) {
       sheet.append(facts(hq))
-      if (hq.tarea) sheet.append(el('p', '', hq.tarea))
     } else {
-      const missing = hq?.detail?.startsWith('falta')
-      sheet.append(el('p', '', missing ? 'Creá un token en HQ → Ajustes → Integraciones → MCP y guardalo en la Mac en ~/.config/my-deck/hq-token.' : hq?.detail || 'Esperando conexión con la Mac.'))
+      sheet.append(el('p', '', hq?.detail || 'Esperando conexión con la Mac.'))
     }
     const link = el('a', 'action', 'Abrir HQ')
     link.href = 'https://hq.galfredev.com'
@@ -356,20 +382,38 @@ function renderPane() {
       heading.prepend(mascot)
     }
     sheet.append(heading)
+    if (ai.id === 'railway' && Number.isFinite(ai.spent)) {
+      const projection = ai.forecast == null ? '' : ' · Proyección ' + usd(ai.forecast)
+      sheet.append(el('p', '', 'Consumo ' + usd(ai.spent) + projection))
+    }
     for (const m of ai.meters) {
       const row = el('div', 'detail-row')
-      row.append(el('b', '', meterTitle(m.label)),
-        el('span', '', `${percentText(m.percent, false)} usado · ${percentText(m.percent, true)} disponible`))
+      if (ai.id === 'railway') {
+        const soft = m.label === 'Alerta'
+        const limit = soft ? ai.soft : ai.hard
+        row.append(el('b', '', (soft ? 'Alerta de gasto' : 'Tope de servicio') + ' · ' + usd(limit)),
+          el('span', '', ai.spent < limit ? 'Quedan ' + usd(limit - ai.spent) : 'Umbral alcanzado'),
+          el('small', '', soft ? 'Railway te avisa y los servicios siguen activos.' : 'Si superás el tope, Railway detiene los servicios.'))
+      } else {
+        row.append(el('b', '', meterTitle(m.label)),
+          el('span', '', `${percentText(m.percent, false)} usado · ${percentText(m.percent, true)} disponible`))
+      }
       const date = m.resetsAt && new Date(m.resetsAt).toLocaleString('es-AR', {
         timeZone: zone, hourCycle: 'h23', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
       })
-      row.append(el('small', '', date ? `Reinicio · ${date}` : m.reset || 'Sin fecha de reinicio'))
+      if (ai.id !== 'railway' || m === ai.meters[ai.meters.length - 1]) {
+        row.append(el('small', '', date ? `Reinicio · ${date}` : m.reset || 'Sin fecha de reinicio'))
+      }
       sheet.append(row)
     }
+    if (ai.stale) sheet.append(el('p', '', 'Se muestra la última lectura válida. Deck vuelve a consultar automáticamente.'))
     if (ai.detail) sheet.append(el('p', 'activity', ai.detail.includes('(401)') ? `${brand.name} rechazó la consulta de cupo (401). Revisá la sesión en la Mac.` : ai.detail))
     sheet.append(action('Actualizar lectura', refresh))
   }
-  if (state) sheet.append(el('small', '', 'Última lectura · ' + timeFormat.format(new Date(state.updatedAt))))
+  if (state) {
+    const measuredAt = state.ais.find(ai => ai.id === pane)?.measuredAt || state.updatedAt
+    sheet.append(el('small', '', 'Última lectura · ' + timeFormat.format(new Date(measuredAt))))
+  }
 }
 
 function show(key, trigger) {
@@ -400,7 +444,7 @@ dialog.onclose = () => {
   root.classList.remove('viewing')
   if (activeCharacter) {
     const home = document.querySelector(`.ai[data-id="${dialog.dataset.id}"] .top`)
-    home.append(activeCharacter)
+    home?.append(activeCharacter)
     if (!paused()) activeCharacter.animate([
       { transform: 'translateY(-50%) scale(.86) rotate(-10deg)' },
       { transform: 'translateY(-50%) scale(1.05) rotate(4deg)' },
@@ -487,12 +531,13 @@ const pollQuotas = poll('state', 30000, 22000, (next, manual) => {
   updateStatus()
   updateCards()
   if (changed) {
-    get('today').hidden = !state.hq.connected
-    if (state.hq.connected) {
-      get('today').replaceChildren(el('h2', '', 'Hoy en HQ'), facts(state.hq))
-      if (state.hq.tarea) get('today').append(el('p', '', state.hq.tarea))
-    }
-    if (pane === 'hq' || brands.some(brand => brand.id === pane)) {
+    const today = get('today')
+    const hq = state.hq
+    today.hidden = !hq.connected || !Number.isInteger(hq.tareasHoy)
+    today.textContent = hq.connected ? String(hq.tareasHoy) : ''
+    get('hq').title = hq.connected ? 'HQ · Tareas para hoy · ' + hq.tareasHoy : 'Hoy en galfredev HQ'
+    get('hq').setAttribute('aria-label', get('hq').title)
+    if (pane === 'hq' || state.ais.some(ai => ai.id === pane)) {
       const focused = document.activeElement?.matches('#content .action')
       renderPane()
       const nextAction = sheet.querySelector('.action')

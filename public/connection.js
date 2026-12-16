@@ -1,4 +1,11 @@
 function validAssistant(ai) {
+  if (ai?.id === 'railway' && Array.isArray(ai.meters) && ai.meters.length) {
+    if (!Number.isFinite(ai.spent) || ai.spent < 0 || (ai.forecast != null && !Number.isFinite(ai.forecast))) return false
+    if (!ai.meters.every(m => {
+      const limit = m?.label === 'Alerta' ? ai.soft : m?.label === 'Tope' ? ai.hard : null
+      return Number.isFinite(limit) && limit > 0
+    })) return false
+  }
   return typeof ai?.id === 'string' && typeof ai.name === 'string' &&
     (ai.plan == null || typeof ai.plan === 'string') &&
     (ai.detail == null || typeof ai.detail === 'string') &&
@@ -18,7 +25,8 @@ export async function read(path, timeout) {
     if (path === 'state') {
       if (!Array.isArray(data?.ais) || !data.hq || !Date.parse(data.updatedAt) ||
         !data.ais.every(validAssistant) ||
-        !['claude', 'codex', 'grok', 'cursor'].every(id => data.ais.some(ai => ai.id === id))) throw new Error('Respuesta inválida')
+        data.ais.length !== 4 || !data.ais.some(ai => ai.id === 'railway' || ai.id === 'cursor') ||
+        !['claude', 'codex', 'grok'].every(id => data.ais.some(ai => ai.id === id))) throw new Error('Respuesta inválida')
     } else if (!Number.isFinite(data?.uptime)) throw new Error('Respuesta inválida')
     return data
   } finally {
